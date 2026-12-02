@@ -1,198 +1,174 @@
-# 🚀 Guide: Deploy from GitHub to Cloudflare Pages (Workers)
+# 🚀 Guide: Deploy a Site from GitHub with Cloudflare
 
-## ⚙️ What we’ll do
+Three ways to publish a site from a GitHub repo with Cloudflare — auto-deploy on every `git push`, free HTTPS,
+your own domain:
 
-* ✅ Set up a GitHub repository with your site or Worker code
-* ✅ Connect GitHub to Cloudflare Pages
-* ✅ Configure build settings
-* ✅ Deploy automatically on `git push`
-* ✅ Link your custom domain (with free HTTPS)
+| Way | Where the site runs | Best for |
+| --- | --- | --- |
+| **A. Workers (Git integration)** ✅ | Cloudflare Workers static assets | new projects — Cloudflare's recommendation in 2026 |
+| **B. Cloudflare Pages** | Cloudflare Pages | existing Pages projects (still fully working) |
+| **C. GitHub Pages + Cloudflare DNS** | GitHub Pages, Cloudflare in front | sites already on GitHub Pages |
+
+*Updated December 2026: Workers static assets, Redirect Rules instead of Page Rules, current dashboard labels.*
+
+More Cloudflare guides: [gde-cloudflare-info](https://github.com/zimindev/gde-cloudflare-info) ·
+[gde-cloudflare-workers](https://github.com/zimindev/gde-cloudflare-workers) ·
+[gde-cloudflare-dns-ssl](https://github.com/zimindev/gde-cloudflare-dns-ssl)
 
 ---
 
 ## 📝 Requirements
 
-1. **GitHub account** (with a repo for your site or Worker).
-2. **Cloudflare account** (free tier is enough).
-3. Your domain name (registered anywhere, e.g. Namecheap, GoDaddy, etc).
-4. Your code already pushed to a GitHub repo.
+1. **GitHub account** with the site in a repository.
+2. **Cloudflare account** (free plan is enough).
+3. Your domain **on Cloudflare** (nameservers changed) — see [gde-cloudflare-dns-ssl](https://github.com/zimindev/gde-cloudflare-dns-ssl).
 
----
-
-## 🔧 Step 1. Prepare your GitHub repository
-
-If you don’t have a repo yet:
+No repo yet?
 
 ```bash
-git init
-git add .
-git commit -m "Initial commit"
+git init && git add . && git commit -m "Initial commit"
 git branch -M main
 git remote add origin https://github.com/yourusername/your-repo.git
 git push -u origin main
 ```
 
-✅ Ensure your code is on GitHub.
+---
+
+## A. ✅ Workers with Git integration (recommended)
+
+### 1. Add a Wrangler config to the repo
+
+Plain HTML in the repo root folder `public/`:
+
+```jsonc
+// wrangler.jsonc
+{
+  "name": "my-site",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./public",
+    "not_found_handling": "404-page"        // React/Vue SPA: "single-page-application"
+  }
+}
+```
+
+Built site (React, Vue, Astro…): `"directory": "./dist"` (or `./build`).
+
+Commit and push it.
+
+### 2. Connect the repo
+
+1. [dash.cloudflare.com](https://dash.cloudflare.com) → **Workers & Pages** → create an application → **import a Git repository**.
+2. Authorize the **Cloudflare GitHub app** for the repo.
+3. Build settings:
+
+   | Field | Plain HTML | Framework |
+   | --- | --- | --- |
+   | Build command | *(empty)* | `npm run build` |
+   | Deploy command | `npx wrangler deploy` | `npx wrangler deploy` |
+
+4. **Deploy.** The site is live at `https://my-site.<your-subdomain>.workers.dev`.
+
+Every push to `main` deploys; other branches get **preview URLs**.
+
+### 3. Custom domain
+
+Worker → **Settings → Domains & Routes → Add → Custom Domain** → `example.com` (and again `www.example.com`).
+Cloudflare creates the DNS records and certificate. The hostname must not already have a `CNAME` — delete it first.
+
+Or in `wrangler.jsonc`:
+
+```jsonc
+"routes": [
+  { "pattern": "example.com", "custom_domain": true },
+  { "pattern": "www.example.com", "custom_domain": true }
+]
+```
+
+Prefer GitHub Actions over the dashboard integration? See
+[gde-cloudflare-workers → Deploy from GitHub](https://github.com/zimindev/gde-cloudflare-workers#-deploy-from-github-automatically).
 
 ---
 
-## 🌐 Step 2. Create a new Cloudflare Pages project
+## B. Cloudflare Pages (existing projects)
 
-1. Log into your Cloudflare dashboard.
-2. Click **Pages** in the sidebar.
-3. Click **Create a project**.
-4. Connect your GitHub account and select your repo.
+Pages still works; Cloudflare recommends Workers for **new** projects.
 
----
+1. **Workers & Pages** → create → **Pages** → **Connect to Git** → pick the repo.
+2. Build settings:
+   * Static HTML: **Framework preset** None, **Build command** empty, **Build output directory** `/` (or `public`)
+   * React / Vue / Svelte: **Build command** `npm run build`, **Build output directory** `dist` or `build`
+3. **Save and Deploy** → `https://your-project.pages.dev`.
+4. Domain: project → **Custom domains** → **Set up a custom domain** → `example.com` / `www.example.com`.
 
-## ⚙️ Step 3. Configure build settings
+Free limits: 500 builds / month, 20,000 files per site, 25 MiB per file, 100 custom domains per project.
 
-* For static HTML/CSS/JS:
-
-  * **Framework preset**: None
-  * **Build command**: (leave empty)
-  * **Output directory**: `.` (or `dist`, `build` etc.)
-
-* For React / Vue / Svelte:
-
-  * **Build command**: `npm run build`
-  * **Output directory**: `dist` or `build`
-
-Click **Save and Deploy**.
+**Move a Pages project to Workers:** add `wrangler.jsonc` with `assets.directory` = your build output, deploy as in **A**,
+move the custom domain, then delete the Pages project (`npx wrangler pages project delete <name>`).
 
 ---
 
-## 🚀 Step 4. Trigger your first deploy
+## C. GitHub Pages behind Cloudflare
 
-Cloudflare Pages will:
+The site stays on GitHub Pages; Cloudflare handles DNS (and optionally CDN).
 
-✅ Clone your GitHub repo
-✅ Run the build
-✅ Deploy it
+1. Repo → **Settings → Pages** → **Custom domain** → `example.com` → **Save** (do this **before** DNS).
+2. Cloudflare **DNS → Records**:
 
-You’ll see:
+   | Type | Name | Content |
+   | --- | --- | --- |
+   | A | `@` | `185.199.108.153` |
+   | A | `@` | `185.199.109.153` |
+   | A | `@` | `185.199.110.153` |
+   | A | `@` | `185.199.111.153` |
+   | AAAA | `@` | `2606:50c0:8000::153` |
+   | AAAA | `@` | `2606:50c0:8001::153` |
+   | AAAA | `@` | `2606:50c0:8002::153` |
+   | AAAA | `@` | `2606:50c0:8003::153` |
+   | CNAME | `www` | `yourusername.github.io` (no repo name) |
 
-```
-✅ Deployment successful!
-```
-
-Accessible at:
-
-```
-https://your-project.pages.dev
-```
+3. Start with **DNS only** ⚪ so GitHub can issue its certificate. When **Enforce HTTPS** becomes available in
+   Settings → Pages (can take up to 24 h), tick it.
+4. Optional: switch records to **Proxied** 🟠 for Cloudflare CDN — then set **SSL/TLS → Full (strict)**,
+   never Flexible.
 
 ---
 
-## 🔄 Step 5. Automatic deploys on `git push`
+## 🔁 Redirects: `www` → root, HTTP → HTTPS
 
-Change something locally:
+**Page Rules are legacy** — use the new rules:
+
+* **HTTP → HTTPS:** **SSL/TLS → Edge Certificates → Always Use HTTPS** ✅
+* **www → root:** **Rules → Overview → Create rule → Redirect Rule**
+
+  | Field | Value |
+  | --- | --- |
+  | When incoming requests match | Wildcard pattern |
+  | Request URL | `https://www.example.com/*` |
+  | Target URL | `https://example.com/${1}` |
+  | Status code | 301, **Preserve query string** ✅ |
+
+  The `www` record must exist and be **proxied** 🟠 (for Workers custom domains it is).
+
+---
+
+## ✅ Verify
 
 ```bash
-echo "<h1>Hello from Cloudflare!</h1>" > index.html
-git add index.html
-git commit -m "Update homepage"
-git push
+curl -sI https://example.com | head -5               # HTTP/2 200
+curl -sI https://www.example.com | grep -i location  # → https://example.com/
+curl -sI http://example.com | grep -i location       # → https://example.com/
 ```
 
-Pages will auto-redeploy in \~30 sec.
+Push a change and watch the new deploy in **Workers & Pages → your project → Deployments**.
 
 ---
 
-## 🌍 Step 6. Point your domain to Cloudflare Pages
+## 📚 More info
 
-### 📝 6.1. Add your domain to Cloudflare
-
-1. In your Cloudflare dashboard, go to **Websites**.
-2. Click **Add a site**, enter your domain (e.g. `mywebsite.com`).
-3. Cloudflare will scan DNS records.
-
-✅ Change your domain registrar’s **nameservers** to Cloudflare’s (you’ll see instructions like):
-
-```
-Change:
-ns1.your-registrar.com
-ns2.your-registrar.com
-To:
-abby.ns.cloudflare.com
-hank.ns.cloudflare.com
-```
-
-This usually propagates in 5-30 min.
-
----
-
-### ⚙️ 6.2. Connect your domain to your Pages project
-
-1. Go to your **Pages project** in Cloudflare.
-2. Click **Custom domains** → **Set up a domain**.
-3. Enter `mywebsite.com` or `www.mywebsite.com`.
-
----
-
-### 🧭 6.3. Update DNS records
-
-Cloudflare will automatically create:
-
-| Type  | Name | Target                 |
-| ----- | ---- | ---------------------- |
-| CNAME | www  | your-project.pages.dev |
-
-✅ If you want **root domain** (`mywebsite.com`), you may see instructions to create a CNAME flattening or an A record (depends on your config).
-
----
-
-### 🔒 6.4. Wait for DNS to propagate & HTTPS to issue
-
-You’ll see a status like:
-
-```
-Pending
-```
-
-then:
-
-```
-Active
-SSL: Active
-```
-
-This usually takes **a few minutes**.
-
----
-
-## ✅ Step 7. Verify everything
-
-Check your site on your domain:
-
-```bash
-open https://mywebsite.com
-open https://www.mywebsite.com
-```
-
-✅ Secure (lock icon) should appear, meaning HTTPS is active.
-
----
-
-## 🚀 Bonus: Force HTTPS & redirect `www` → root (or vice versa)
-
-In **Cloudflare Dashboard > SSL/TLS > Edge Certificates**:
-
-* Toggle **Always Use HTTPS** ✅
-* Optionally set **Automatic HTTPS Rewrites** ✅
-
-In **Page Rules**, you can create:
-
-* Redirect `http://` → `https://`
-* Redirect `www.mywebsite.com` → `mywebsite.com`
-
-Example:
-
-| URL pattern                   | Setting                                          |
-| ----------------------------- | ------------------------------------------------ |
-| `http://*mywebsite.com/*`     | Forwarding URL 301 to `https://mywebsite.com/$2` |
-| `https://www.mywebsite.com/*` | Forwarding URL 301 to `https://mywebsite.com/$1` |
-
----
-
-✅ That’s it — your site is now auto-deployed from GitHub to Cloudflare Pages, secured with HTTPS, and running on your own domain.
+* Workers static assets: [developers.cloudflare.com/workers/static-assets](https://developers.cloudflare.com/workers/static-assets/)
+* Workers custom domains: [developers.cloudflare.com/workers/configuration/routing/custom-domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)
+* Pages: [developers.cloudflare.com/pages](https://developers.cloudflare.com/pages/)
+* Migrate Pages → Workers: [developers.cloudflare.com/workers/static-assets/migration-guides/migrate-from-pages](https://developers.cloudflare.com/workers/static-assets/migration-guides/migrate-from-pages/)
+* GitHub Pages custom domain: [docs.github.com/…/managing-a-custom-domain-for-your-github-pages-site](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site)
+* Redirect Rules: [developers.cloudflare.com/rules/url-forwarding/single-redirects](https://developers.cloudflare.com/rules/url-forwarding/single-redirects/)
